@@ -606,18 +606,17 @@ async function typedDecision(
     )
   )
     return false;
-  const answer = await withJobDeps((deps) =>
-    handleTypedProposal(
-      deps,
-      {
-        text,
-        by,
-        ...(replyAfter ? { replyAfter } : {}),
-        channel: message.channelId,
-        threadTs: ctx.slack.codeChannel ? null : message.threadTs,
-      },
-      isAllowed,
-    ),
+  const answer = await handleTypedProposal(
+    ledgerDeps(),
+    {
+      text,
+      by,
+      ...(replyAfter ? { replyAfter } : {}),
+      channel: message.channelId,
+      threadTs: ctx.slack.codeChannel ? null : message.threadTs,
+    },
+    isAllowed,
+    withJobDeps,
   );
   if (answer === undefined) return false;
   if (answer.kind !== "accepted") {
@@ -969,19 +968,18 @@ export default slackChannel({
               ),
           );
         } else if (proposal && action.value && action.messageTs) {
-          const outcome = await withJobDeps((deps) =>
-            handleProposal(
-              deps,
-              {
-                id: action.value ?? "",
-                by: action.user.id,
-                channel: channelId,
-                threadTs: ctx.slack.codeChannel ? null : threadTs,
-                ...(action.messageTs ? { messageTs: action.messageTs } : {}),
-                start: action.actionId === START_ACTION_ID,
-              },
-              isAllowed,
-            ),
+          const outcome = await handleProposal(
+            ledgerDeps(),
+            {
+              id: action.value ?? "",
+              by: action.user.id,
+              channel: channelId,
+              threadTs: ctx.slack.codeChannel ? null : threadTs,
+              ...(action.messageTs ? { messageTs: action.messageTs } : {}),
+              start: action.actionId === START_ACTION_ID,
+            },
+            isAllowed,
+            withJobDeps,
           );
           if (outcome.kind !== "accepted")
             await sayPrivately(

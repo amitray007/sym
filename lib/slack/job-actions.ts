@@ -23,7 +23,7 @@ import {
 import { fullBrief } from "../jobs/messages.ts";
 import { jobName } from "../jobs/names.ts";
 import { refOfPrompt } from "../jobs/prompts.ts";
-import type { JobDeps } from "../jobs/run.ts";
+import type { JobDeps, LedgerDeps } from "../jobs/run.ts";
 import { deliverNow } from "../jobs/run.ts";
 import { steerJob, stopJob } from "../jobs/steer.ts";
 import { getJob, getJobByRef } from "../ledger/jobs.ts";
@@ -144,8 +144,12 @@ export interface ProposalOutcome {
   text: string;
 }
 
+// Opens a worker connection for one call. Only an approved follow-up needs the worker, so a
+// worker outage cannot block a Start or Not now decision.
+export type WithWorker = <T>(fn: (deps: JobDeps) => Promise<T>) => Promise<T>;
+
 export async function handleProposal(
-  deps: JobDeps,
+  deps: LedgerDeps,
   input: {
     id: string;
     by: string;
@@ -155,6 +159,7 @@ export async function handleProposal(
     start: boolean;
   },
   allowed: (user: string) => boolean,
+  withWorker: WithWorker,
 ): Promise<ProposalOutcome> {
   if (!allowed(input.by) || !/^[1-9][0-9]*$/.test(input.id))
     return { kind: "refused", text: "I couldn't approve that request." };
@@ -176,7 +181,8 @@ export async function handleProposal(
   if (!decision || decision.status === "expired")
     return { kind: "stale", text: "That proposal is no longer current. Ask me for a new one." };
   if (decision.status === "approved" && decision.kind === "followup") {
-    return { kind: "accepted", text: await executeFollowupProposal(deps, decision) };
+    const text = await withWorker((jobDeps) => executeFollowupProposal(jobDeps, decision));
+    return { kind: "accepted", text };
   }
   const text =
     decision.status === "approved"
@@ -196,7 +202,7 @@ export async function handleProposal(
 }
 
 export async function handleTypedProposal(
-  deps: JobDeps,
+  deps: LedgerDeps,
   input: {
     text: string;
     by: string;
@@ -205,6 +211,7 @@ export async function handleTypedProposal(
     replyAfter?: string;
   },
   allowed: (user: string) => boolean,
+  withWorker: WithWorker,
 ): Promise<ProposalOutcome | undefined> {
   const text = input.text
     .trim()
@@ -225,6 +232,7 @@ export async function handleTypedProposal(
     deps,
     { id: proposal.id, by: input.by, channel: input.channel, threadTs: input.threadTs, start },
     allowed,
+    withWorker,
   );
 }
 
@@ -333,7 +341,11 @@ async function finishFollowupProposal(
   await deliverNow(deps);
 }
 
-async function editProposal(deps: JobDeps, proposal: JobProposal, outcome: string): Promise<void> {
+async function editProposal(
+  deps: LedgerDeps,
+  proposal: JobProposal,
+  outcome: string,
+): Promise<void> {
   if (!proposal.messageTs) return;
   const text = `${proposal.message}\n\n${outcome}`;
   await enqueuePost(deps.sql, {

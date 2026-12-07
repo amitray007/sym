@@ -24,6 +24,7 @@ vi.mock("../lib/runtime.ts", async (original) => ({
   ledger: () => runtime.sql,
   pack: () => undefined,
   slackFromEnv: () => runtime.deps?.slack,
+  ledgerDeps: () => runtime.deps,
   withJobDeps: (fn: (deps: JobDeps) => unknown) => {
     if (!runtime.deps) throw new Error("Missing test dependencies");
     return fn(runtime.deps);

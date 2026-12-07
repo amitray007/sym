@@ -152,12 +152,29 @@ describe.skipIf(!hasDatabase)("worker_job Start wait", () => {
         threadTs: `prompt-${kind}`,
         start: true,
       };
-      expect(await handleProposal(deps, { ...input, by: "U2" }, (by) => by === "U1")).toMatchObject(
-        { kind: "refused" },
-      );
+      expect(
+        await handleProposal(
+          deps,
+          { ...input, by: "U2" },
+          (by) => by === "U1",
+          (fn) => fn(deps),
+        ),
+      ).toMatchObject({ kind: "refused" });
       expect((deps.worker as FakeWorker).launches).toBe(0);
-      if (kind === "click") await handleProposal(deps, input, (by) => by === "U1");
-      else await handleTypedProposal(deps, { ...input, text: "start" }, (by) => by === "U1");
+      if (kind === "click")
+        await handleProposal(
+          deps,
+          input,
+          (by) => by === "U1",
+          (fn) => fn(deps),
+        );
+      else
+        await handleTypedProposal(
+          deps,
+          { ...input, text: "start" },
+          (by) => by === "U1",
+          (fn) => fn(deps),
+        );
       await expect(launching).resolves.toMatchObject({
         done: false,
         value: { status: expect.stringContaining("Launching") },
@@ -189,6 +206,7 @@ describe.skipIf(!hasDatabase)("worker_job Start wait", () => {
       runtime.deps as JobDeps,
       { text: "start", by: "U1", channel: "C1", threadTs: "bounded-start" },
       (by) => by === "U1",
+      (fn) => fn(runtime.deps as JobDeps),
     );
     await sql`update job_proposals set created_at = now() - interval '2 minutes'`;
     await reconcileJobs(runtime.deps as JobDeps);
