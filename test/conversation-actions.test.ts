@@ -18,6 +18,7 @@ import {
   handleProposal,
   handleTypedProposal,
   retryFollowupProposals,
+  type WithWorker,
 } from "../lib/slack/job-actions.ts";
 import { FakeWorker } from "./fakes/worker.ts";
 import { hasDatabase, useLedger } from "./helpers/ledger.ts";
@@ -29,6 +30,10 @@ const brief = Brief.parse({
   goal: "add retries",
   doneWhen: ["Tests pass"],
 });
+const viaWorker =
+  (deps: JobDeps): WithWorker =>
+  (fn) =>
+    fn(deps);
 const allowed = (by: string) => by === "U1";
 const display = chooseDisplay({
   kind: "conversation",
@@ -217,17 +222,19 @@ describe.skipIf(!hasDatabase)("conversation gates", () => {
       messageTs: proposal.messageTs ?? "",
       start: true,
     };
-    expect((await handleProposal(s.deps, { ...input, by: "U2" }, allowed)).text).toContain(
-      "couldn't approve",
-    );
     expect(
-      (await handleProposal(s.deps, { ...input, messageTs: "forged" }, allowed)).text,
+      (await handleProposal(s.deps, { ...input, by: "U2" }, allowed, viaWorker(s.deps))).text,
+    ).toContain("couldn't approve");
+    expect(
+      (await handleProposal(s.deps, { ...input, messageTs: "forged" }, allowed, viaWorker(s.deps)))
+        .text,
     ).toContain("no longer current");
     expect(
       await handleTypedProposal(
         s.deps,
         { text: "yes, but change scope", by: "U1", channel: "C1", threadTs: "initial-gate" },
         allowed,
+        viaWorker(s.deps),
       ),
     ).toBeUndefined();
     expect(
@@ -235,9 +242,13 @@ describe.skipIf(!hasDatabase)("conversation gates", () => {
         s.deps,
         { text: "start", by: "U1", channel: "C1", threadTs: "initial-gate" },
         allowed,
+        // A Start decision is a ledger write. A worker outage must not block it.
+        () => Promise.reject(new Error("worker offline")),
       ),
     ).toMatchObject({ kind: "accepted", text: "Starting the approved work." });
-    expect((await handleProposal(s.deps, input, allowed)).text).toContain("no longer current");
+    expect((await handleProposal(s.deps, input, allowed, viaWorker(s.deps))).text).toContain(
+      "no longer current",
+    );
     expect(
       (await sql`select status from job_proposals where job_id = ${original.id}`)[0]?.status,
     ).toBe("approved");
@@ -256,6 +267,7 @@ describe.skipIf(!hasDatabase)("conversation gates", () => {
         s.deps,
         { id: gate.id, by: "U1", channel: "C1", threadTs: "stale", start: true },
         allowed,
+        viaWorker(s.deps),
       ),
     ).toMatchObject({ kind: "stale" });
   });
@@ -286,6 +298,7 @@ describe.skipIf(!hasDatabase)("conversation gates", () => {
         start: true,
       },
       allowed,
+      viaWorker({ ...s.deps, allowedProjects: [] }),
     );
     expect(answer.text).toContain("no projects configured");
     expect(
@@ -359,6 +372,7 @@ describe.skipIf(!hasDatabase)("conversation gates", () => {
           start: true,
         },
         allowed,
+        viaWorker(s.deps),
       );
       await first;
       const recovery = retryFollowupProposals(s.deps);
@@ -408,6 +422,7 @@ describe.skipIf(!hasDatabase)("conversation gates", () => {
               start: true,
             },
             allowed,
+            viaWorker(s.deps),
           ),
         ).rejects.toThrow("could not start");
         const [child] =
@@ -528,6 +543,7 @@ describe.skipIf(!hasDatabase)("conversation gates", () => {
         s.deps,
         { text: "start", by: "U1", channel: "C1", threadTs: "dead-before-launch" },
         allowed,
+        viaWorker(s.deps),
       );
       await sql`insert into job_start_callbacks (job_id, callback_url) values (${original.id}, 'http://127.0.0.1/cb')`;
       await sql`update job_proposals set created_at = now() - interval '2 minutes' where job_id = ${original.id}`;

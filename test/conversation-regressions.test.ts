@@ -75,6 +75,7 @@ describe.skipIf(!hasDatabase)("conversation recovery regressions", () => {
       s.deps,
       { id: String(p.id), by: "U1", channel: "C1", threadTs: s.job.slackThreadTs, start },
       allowed,
+      (fn) => fn(s.deps),
     );
   };
 
